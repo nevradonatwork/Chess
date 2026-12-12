@@ -25,6 +25,9 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
   const [arrow, setArrow] = useState(null);
   const [score, setScore] = useState(null);
   const [lastMove, setLastMove] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const boardGridRef = useRef(null);
+  const justDraggedRef = useRef(false);
 
   const displayFiles = orientation === 'black' ? [...FILES].reverse() : FILES;
   const displayRanks = orientation === 'black' ? [...RANKS].reverse() : RANKS;
@@ -65,7 +68,69 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
     return !!result;
   };
 
+  const pointToSquare = useCallback((clientX, clientY) => {
+    const rect = boardGridRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const relX = clientX - rect.left;
+    const relY = clientY - rect.top;
+    if (relX < 0 || relY < 0 || relX >= rect.width || relY >= rect.height) return null;
+    const col = Math.min(7, Math.max(0, Math.floor((relX / rect.width) * 8)));
+    const row = Math.min(7, Math.max(0, Math.floor((relY / rect.height) * 8)));
+    return `${displayFiles[col]}${displayRanks[row]}`;
+  }, [displayFiles, displayRanks]);
+
+  // Pointerdown only arms a potential drag - it doesn't select the square
+  // yet. A plain tap (no real movement before pointerup) is left entirely to
+  // the ordinary click handler below, so a single tap still behaves like the
+  // existing tap-to-select/tap-to-move flow instead of the click that
+  // follows every pointerdown immediately toggling the selection back off.
+  const handlePieceDown = (e, square, piece) => {
+    if (thinking || piece.color !== chessRef.current.turn()) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const rect = boardGridRef.current.getBoundingClientRect();
+    setDrag({ square, piece, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, squareSize: rect.width / 8, moved: false });
+  };
+
+  const handlePieceMove = (e) => {
+    const { clientX, clientY } = e;
+    if (drag && !drag.moved && Math.hypot(clientX - drag.startX, clientY - drag.startY) > 6) {
+      setSelectedSquare(drag.square);
+      setLegalTargets(chessRef.current.moves({ square: drag.square, verbose: true }).map((m) => m.to));
+    }
+    setDrag((d) => {
+      if (!d) return d;
+      const moved = d.moved || Math.hypot(clientX - d.startX, clientY - d.startY) > 6;
+      return { ...d, x: clientX, y: clientY, moved };
+    });
+  };
+
+  const handlePieceUp = (e) => {
+    const { clientX, clientY } = e;
+    setDrag((d) => {
+      if (!d) return null;
+      if (d.moved) {
+        justDraggedRef.current = true;
+        const dest = pointToSquare(clientX, clientY);
+        if (dest && dest !== d.square && legalTargets.includes(dest)) {
+          const moved = tryMove(d.square, dest);
+          if (moved) {
+            setLastMove({ from: d.square, to: dest });
+            setFen(chessRef.current.fen());
+          }
+        }
+        setSelectedSquare(null);
+        setLegalTargets([]);
+      }
+      return null;
+    });
+  };
+
   const onSquareClick = (square) => {
+    if (justDraggedRef.current) {
+      justDraggedRef.current = false;
+      return;
+    }
     if (thinking) return;
     if (selectedSquare) {
       if (square === selectedSquare) {
@@ -139,7 +204,7 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
       </div>
 
       <div className="board-wrap">
-        <div className="board-grid">
+        <div className="board-grid" ref={boardGridRef}>
           {squares.map((square, i) => {
             const piece = chessRef.current.get(square);
             const fileIdx = FILES.indexOf(square[0]);
@@ -149,6 +214,7 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
             const isLastMove = lastMove && (square === lastMove.from || square === lastMove.to);
             const isLeftCol = i % 8 === 0;
             const isBottomRow = i >= 56;
+            const isDragSource = drag && drag.moved && drag.square === square;
             return (
               <div
                 key={square}
@@ -158,13 +224,35 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
                 {isLeftCol && <span className="coord coord-rank">{square[1]}</span>}
                 {isBottomRow && <span className="coord coord-file">{square[0]}</span>}
                 {piece && (
-                  <img className="piece" src={pieceSrc(piece.color, piece.type)} alt={`${piece.color}${piece.type}`} draggable={false} />
+                  <img
+                    className={`piece ${isDragSource ? 'dragging-source' : ''}`}
+                    src={pieceSrc(piece.color, piece.type)}
+                    alt={`${piece.color}${piece.type}`}
+                    draggable={false}
+                    onPointerDown={(e) => handlePieceDown(e, square, piece)}
+                    onPointerMove={handlePieceMove}
+                    onPointerUp={handlePieceUp}
+                  />
                 )}
                 {isTarget && <span className={`target-dot ${piece ? 'capture' : ''}`} />}
               </div>
             );
           })}
         </div>
+        {drag && drag.moved && (
+          <img
+            className="piece dragging-ghost"
+            src={pieceSrc(drag.piece.color, drag.piece.type)}
+            alt=""
+            style={{
+              position: 'fixed',
+              left: drag.x - drag.squareSize / 2,
+              top: drag.y - drag.squareSize / 2,
+              width: drag.squareSize,
+              height: drag.squareSize,
+            }}
+          />
+        )}
         <svg className="board-arrows" viewBox="0 0 8 8" preserveAspectRatio="none">
           <defs>
             <marker id="board-arrowhead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
