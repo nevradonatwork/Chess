@@ -24,6 +24,7 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
   const [thinking, setThinking] = useState(false);
   const [arrow, setArrow] = useState(null);
   const [score, setScore] = useState(null);
+  const [lastMove, setLastMove] = useState(null);
 
   const displayFiles = orientation === 'black' ? [...FILES].reverse() : FILES;
   const displayRanks = orientation === 'black' ? [...RANKS].reverse() : RANKS;
@@ -73,10 +74,14 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
         return;
       }
       if (legalTargets.includes(square)) {
-        const moved = tryMove(selectedSquare, square);
+        const from = selectedSquare;
+        const moved = tryMove(from, square);
         setSelectedSquare(null);
         setLegalTargets([]);
-        if (moved) setFen(chessRef.current.fen());
+        if (moved) {
+          setLastMove({ from, to: square });
+          setFen(chessRef.current.fen());
+        }
         return;
       }
     }
@@ -93,6 +98,9 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
   const handleUndo = () => {
     if (thinking) return;
     chessRef.current.undo();
+    const hist = chessRef.current.history({ verbose: true });
+    const prev = hist[hist.length - 1];
+    setLastMove(prev ? { from: prev.from, to: prev.to } : null);
     setSelectedSquare(null);
     setLegalTargets([]);
     setFen(chessRef.current.fen());
@@ -101,6 +109,7 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
   const handleReset = () => {
     if (thinking) return;
     chessRef.current.load(initialFen);
+    setLastMove(null);
     setSelectedSquare(null);
     setLegalTargets([]);
     setFen(initialFen);
@@ -131,18 +140,23 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
 
       <div className="board-wrap">
         <div className="board-grid">
-          {squares.map((square) => {
+          {squares.map((square, i) => {
             const piece = chessRef.current.get(square);
             const fileIdx = FILES.indexOf(square[0]);
             const isLight = (fileIdx + parseInt(square[1], 10)) % 2 === 0;
             const isSelected = square === selectedSquare;
             const isTarget = legalTargets.includes(square);
+            const isLastMove = lastMove && (square === lastMove.from || square === lastMove.to);
+            const isLeftCol = i % 8 === 0;
+            const isBottomRow = i >= 56;
             return (
               <div
                 key={square}
-                className={`board-square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''}`}
+                className={`board-square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${isLastMove ? 'last-move' : ''}`}
                 onClick={() => onSquareClick(square)}
               >
+                {isLeftCol && <span className="coord coord-rank">{square[1]}</span>}
+                {isBottomRow && <span className="coord coord-file">{square[0]}</span>}
                 {piece && (
                   <img className="piece" src={pieceSrc(piece.color, piece.type)} alt={`${piece.color}${piece.type}`} draggable={false} />
                 )}
