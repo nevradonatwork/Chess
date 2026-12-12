@@ -2,10 +2,8 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Chess } from 'chess.js';
 import { INTERACTIVE_DEPTH, INTERACTIVE_MOVETIME_MS } from './useStockfish';
 
-const PIECE_GLYPHS = {
-  w: { p: '♙', n: '♘', b: '♗', r: '♖', q: '♕', k: '♔' },
-  b: { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' },
-};
+// cburnett piece set (the lichess default) - see public/pieces/NOTICE.txt.
+const pieceSrc = (color, type) => `${process.env.PUBLIC_URL}/pieces/${color}${type.toUpperCase()}.svg`;
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
@@ -146,7 +144,7 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
                 onClick={() => onSquareClick(square)}
               >
                 {piece && (
-                  <span className={`piece piece-${piece.color}`}>{PIECE_GLYPHS[piece.color][piece.type]}</span>
+                  <img className="piece" src={pieceSrc(piece.color, piece.type)} alt={`${piece.color}${piece.type}`} draggable={false} />
                 )}
                 {isTarget && <span className={`target-dot ${piece ? 'capture' : ''}`} />}
               </div>
