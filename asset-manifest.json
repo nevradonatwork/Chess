@@ -1,13 +1,13 @@
 {
   "files": {
     "main.css": "/Chess/static/css/main.3f45e40f.css",
-    "main.js": "/Chess/static/js/main.a9dbb2ba.js",
+    "main.js": "/Chess/static/js/main.bb072674.js",
     "index.html": "/Chess/index.html",
     "main.3f45e40f.css.map": "/Chess/static/css/main.3f45e40f.css.map",
-    "main.a9dbb2ba.js.map": "/Chess/static/js/main.a9dbb2ba.js.map"
+    "main.bb072674.js.map": "/Chess/static/js/main.bb072674.js.map"
   },
   "entrypoints": [
     "static/css/main.3f45e40f.css",
-    "static/js/main.a9dbb2ba.js"
+    "static/js/main.bb072674.js"
   ]
 }

@@ -3,11 +3,14 @@ import { Chess } from 'chess.js';
 import { logError } from './errorLog';
 
 const IS_MOBILE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-// Depth 22 (desktop) / 15 (mobile) ply. A smaller transposition-table Hash
+// Depth 18 (desktop) / 15 (mobile) ply. A smaller transposition-table Hash
 // and a movetime cap alongside the depth limit both reduce memory/time
-// blowup risk on memory-constrained mobile WASM.
-const DEFAULT_DEPTH = IS_MOBILE ? 15 : 22;
-const HASH_MB = IS_MOBILE ? 8 : 32;
+// blowup risk for this WASM build. Depth 22 (tried previously) was found to
+// trigger occasional "Uncaught RuntimeError: unreachable" WASM crashes even
+// on desktop (seen in a user-submitted error log, not just on mobile), so
+// both depth and Hash were brought back down for stability.
+const DEFAULT_DEPTH = IS_MOBILE ? 15 : 18;
+const HASH_MB = IS_MOBILE ? 8 : 16;
 const MOVETIME_MS = IS_MOBILE ? 15000 : 30000;
 // Shallower/faster settings for the interactive analysis board, where a
 // result is wanted after every single move rather than once per game.
@@ -27,11 +30,12 @@ export function useStockfish() {
     let sf;
     let timeout;
     let cancelled = false;
-    const MAX_ATTEMPTS = 2; // 1 retry after a first transient failure
+    const MAX_ATTEMPTS = 3; // 2 retries after a first transient failure
 
-    // Worker init failures on mobile browsers (e.g. under memory pressure)
-    // are often transient, so one retry happens silently before giving up
-    // and asking the user to refresh manually.
+    // Worker init/runtime failures (memory pressure on mobile, or the odd
+    // WASM "unreachable" crash seen on desktop too) are usually transient,
+    // so a couple of retries happen silently before giving up and asking
+    // the user to refresh manually.
     const failOrRetry = (attempt, context, error, failMessage) => {
       clearTimeout(timeout);
       if (sf) sf.terminate();
