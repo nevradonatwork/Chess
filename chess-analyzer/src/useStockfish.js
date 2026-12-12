@@ -9,6 +9,10 @@ const IS_MOBILE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 const DEFAULT_DEPTH = IS_MOBILE ? 15 : 22;
 const HASH_MB = IS_MOBILE ? 8 : 32;
 const MOVETIME_MS = IS_MOBILE ? 15000 : 30000;
+// Shallower/faster settings for the interactive analysis board, where a
+// result is wanted after every single move rather than once per game.
+export const INTERACTIVE_DEPTH = IS_MOBILE ? 12 : 16;
+export const INTERACTIVE_MOVETIME_MS = IS_MOBILE ? 4000 : 6000;
 
 export function useStockfish() {
   const sfRef = useRef(null);
@@ -102,7 +106,7 @@ export function useStockfish() {
     };
   }, []);
 
-  const analyze = useCallback((fen, depth = DEFAULT_DEPTH) => {
+  const analyze = useCallback((fen, depth = DEFAULT_DEPTH, movetime = MOVETIME_MS) => {
     return new Promise((resolve) => {
       const sf = sfRef.current;
       if (!sf) { resolve({ bestMove: null, pvMoves: [], score: null, depthReached: 0, targetDepth: depth }); return; }
@@ -154,9 +158,9 @@ export function useStockfish() {
       // still resolves the promise instead of leaving the UI stuck on
       // "Analyzing…" forever.
       const safetyTimeout = setTimeout(() => {
-        logError('stockfish-analysis-timeout', new Error(`No bestmove within ${MOVETIME_MS + 5000}ms (depth ${depth}, reached ${depthReached})`));
+        logError('stockfish-analysis-timeout', new Error(`No bestmove within ${movetime + 5000}ms (depth ${depth}, reached ${depthReached})`));
         finish(partialResult());
-      }, MOVETIME_MS + 5000);
+      }, movetime + 5000);
 
       pendingAnalysisRef.current = notifyCrash;
 
@@ -188,7 +192,7 @@ export function useStockfish() {
       sf.onmessage = handler;
       sf.postMessage('ucinewgame');
       sf.postMessage(`position fen ${fen}`);
-      sf.postMessage(`go depth ${depth} movetime ${MOVETIME_MS}`);
+      sf.postMessage(`go depth ${depth} movetime ${movetime}`);
     });
   }, []);
 
