@@ -3,6 +3,7 @@ import './App.css';
 import { fetchOngoingGames, parsePgn } from './chesscomApi';
 import { useStockfish, uciMovesToSan, fenFromPgn } from './useStockfish';
 import { logError, getErrorLog, downloadErrorLog } from './errorLog';
+import AnalysisBoard from './AnalysisBoard';
 
 const DEFAULT_USERNAME = 'nevradonat';
 
@@ -25,7 +26,7 @@ function MoveList({ moves }) {
   );
 }
 
-function GameCard({ result }) {
+function GameCard({ result, onAnalyze }) {
   const { white, black, moves, isMyTurn, myColor, analysis, game } = result;
   const [copied, setCopied] = useState(false);
   const timeClass = game.time_class;
@@ -64,9 +65,14 @@ function GameCard({ result }) {
       <div className="pgn-section">
         <div className="pgn-section-header">
           <div className="section-label">Moves so far</div>
-          <button className={`copy-pgn-btn ${copied ? 'copied' : ''}`} onClick={handleCopy} title="Copy notation">
-            {copied ? '✓ Copied' : '📋 Copy'}
-          </button>
+          <div className="pgn-header-actions">
+            <button className="copy-pgn-btn analyze-btn" onClick={() => onAnalyze(result)} title="Analyze on a board">
+              ♞ Analyze
+            </button>
+            <button className={`copy-pgn-btn ${copied ? 'copied' : ''}`} onClick={handleCopy} title="Copy notation">
+              {copied ? '✓ Copied' : '📋 Copy'}
+            </button>
+          </div>
         </div>
         <div className="pgn-text pgn-scrollable">{moves || '(game just started)'}</div>
       </div>
@@ -118,6 +124,7 @@ export default function App() {
   const [fetchError, setFetchError] = useState('');
   const [gameResults, setGameResults] = useState([]);
   const [username, setUsername] = useState('');
+  const [activeAnalysis, setActiveAnalysis] = useState(null);
 
   const { ready: sfReady, error: sfError, analyze } = useStockfish();
   const sfReadyRef = useRef(sfReady);
@@ -235,6 +242,12 @@ export default function App() {
     }
   }, [input, analyze, runAnalysis, logAndCount]);
 
+  const handleAnalyzeGame = useCallback((result) => {
+    const { fen: derivedFen } = fenFromPgn(result.game.pgn);
+    const fen = derivedFen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    setActiveAnalysis({ fen, orientation: result.myColor, title: `${result.white} vs ${result.black}` });
+  }, []);
+
   useEffect(() => {
     if (sfReady && !autoLoaded.current) {
       autoLoaded.current = true;
@@ -256,37 +269,50 @@ export default function App() {
       </header>
 
       <main className="app-main">
-        <div className="search-section">
-          <label className="search-label">Enter your chess.com username</label>
-          <div className="search-row">
-            <input
-              className="search-input"
-              type="text"
-              placeholder="e.g. nevradonat"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleFetch()}
-            />
-            <button
-              className="search-btn"
-              onClick={handleFetch}
-              disabled={loading || !input.trim()}
-            >
-              {loading ? '⏳' : '🔎'}
-            </button>
-          </div>
-          {fetchError && <div className="fetch-error">{fetchError}</div>}
-        </div>
-
-        {gameResults.length > 0 && (
-          <div className="games-section">
-            <div className="games-count">
-              {gameResults.length} ongoing game{gameResults.length > 1 ? 's' : ''} for <strong>{username}</strong>
+        {activeAnalysis ? (
+          <AnalysisBoard
+            initialFen={activeAnalysis.fen}
+            orientation={activeAnalysis.orientation}
+            title={activeAnalysis.title}
+            analyze={analyze}
+            sfReady={sfReady}
+            onBack={() => setActiveAnalysis(null)}
+          />
+        ) : (
+          <>
+            <div className="search-section">
+              <label className="search-label">Enter your chess.com username</label>
+              <div className="search-row">
+                <input
+                  className="search-input"
+                  type="text"
+                  placeholder="e.g. nevradonat"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && handleFetch()}
+                />
+                <button
+                  className="search-btn"
+                  onClick={handleFetch}
+                  disabled={loading || !input.trim()}
+                >
+                  {loading ? '⏳' : '🔎'}
+                </button>
+              </div>
+              {fetchError && <div className="fetch-error">{fetchError}</div>}
             </div>
-            {gameResults.map((result, i) => (
-              <GameCard key={result.game.url || i} result={result} />
-            ))}
-          </div>
+
+            {gameResults.length > 0 && (
+              <div className="games-section">
+                <div className="games-count">
+                  {gameResults.length} ongoing game{gameResults.length > 1 ? 's' : ''} for <strong>{username}</strong>
+                </div>
+                {gameResults.map((result, i) => (
+                  <GameCard key={result.game.url || i} result={result} onAnalyze={handleAnalyzeGame} />
+                ))}
+              </div>
+            )}
+          </>
         )}
 
         <button className="error-log-link" onClick={downloadErrorLog}>
