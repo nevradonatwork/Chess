@@ -488,6 +488,15 @@ body {
   height: 80%;
   pointer-events: none;
   object-fit: contain;
+  touch-action: none;
+}
+.board-square .piece { pointer-events: auto; cursor: grab; }
+.piece.dragging-source { opacity: 0; }
+.piece.dragging-ghost {
+  pointer-events: none;
+  z-index: 50;
+  cursor: grabbing;
+  filter: drop-shadow(0 4px 6px rgba(0,0,0,0.5));
 }
 .target-dot {
   position: absolute;
