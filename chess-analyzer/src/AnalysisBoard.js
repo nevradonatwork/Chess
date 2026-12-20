@@ -14,6 +14,27 @@ function formatScore(score) {
   return score;
 }
 
+// The engine reports score from the side-to-move's own perspective (UCI
+// convention), but an eval bar needs a perspective that stays stable as the
+// turn flips each ply - otherwise it would flip direction every move even
+// when nothing on the board changed. Normalizing to White's perspective
+// (the usual chess.com/lichess convention) fixes that.
+function normalizeScore(score, turn) {
+  if (score === null || score === undefined) return null;
+  if (typeof score === 'string') {
+    const n = parseInt(score.slice(1), 10);
+    return `M${turn === 'w' ? n : -n}`;
+  }
+  return turn === 'w' ? score : -score;
+}
+
+function evalBarPercent(score) {
+  if (score === null || score === undefined) return 50;
+  if (typeof score === 'string') return parseInt(score.slice(1), 10) >= 0 ? 97 : 3;
+  const clamped = Math.max(-1000, Math.min(1000, score));
+  return 50 + (clamped / 1000) * 45;
+}
+
 export default function AnalysisBoard({ initialFen, orientation, title, analyze, sfReady, onBack }) {
   const chessRef = useRef(null);
   if (!chessRef.current) chessRef.current = new Chess(initialFen);
@@ -189,6 +210,10 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
   const squares = [];
   displayRanks.forEach((rank) => displayFiles.forEach((file) => squares.push(`${file}${rank}`)));
 
+  const turn = chessRef.current.turn();
+  const normalizedScore = normalizeScore(score, turn);
+  const barPercent = evalBarPercent(normalizedScore);
+
   return (
     <div className="analysis-board-view">
       <div className="analysis-board-header">
@@ -196,88 +221,92 @@ export default function AnalysisBoard({ initialFen, orientation, title, analyze,
         <div className="analysis-board-title">{title}</div>
       </div>
 
-      <div className="analysis-eval-row">
-        <div className={`analysis-eval-value ${typeof score === 'number' && score < 0 ? 'negative' : ''}`}>
-          {thinking && score === null ? '…' : formatScore(score)}
+      <div className="board-layout">
+        <div className="board-wrap">
+          <div className="board-grid" ref={boardGridRef}>
+            {squares.map((square) => {
+              const piece = chessRef.current.get(square);
+              const fileIdx = FILES.indexOf(square[0]);
+              const isLight = (fileIdx + parseInt(square[1], 10)) % 2 === 0;
+              const isSelected = square === selectedSquare;
+              const isTarget = legalTargets.includes(square);
+              const isLastMove = lastMove && (square === lastMove.from || square === lastMove.to);
+              const isDragSource = drag && drag.moved && drag.square === square;
+              return (
+                <div
+                  key={square}
+                  className={`board-square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${isLastMove ? 'last-move' : ''}`}
+                  onClick={() => onSquareClick(square)}
+                >
+                  {piece && (
+                    <img
+                      className={`piece ${isDragSource ? 'dragging-source' : ''}`}
+                      src={pieceSrc(piece.color, piece.type)}
+                      alt={`${piece.color}${piece.type}`}
+                      draggable={false}
+                      onPointerDown={(e) => handlePieceDown(e, square, piece)}
+                      onPointerMove={handlePieceMove}
+                      onPointerUp={handlePieceUp}
+                    />
+                  )}
+                  {isTarget && <span className={`target-dot ${piece ? 'capture' : ''}`} />}
+                </div>
+              );
+            })}
+          </div>
+          {drag && drag.moved && (
+            <img
+              className="piece dragging-ghost"
+              src={pieceSrc(drag.piece.color, drag.piece.type)}
+              alt=""
+              style={{
+                position: 'fixed',
+                left: drag.x - drag.squareSize / 2,
+                top: drag.y - drag.squareSize / 2,
+                width: drag.squareSize,
+                height: drag.squareSize,
+              }}
+            />
+          )}
+          <svg className="board-arrows" viewBox="0 0 8 8" preserveAspectRatio="none">
+            <defs>
+              <marker id="board-arrowhead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <path d="M0,0 L4,2 L0,4 Z" fill="rgba(96,165,250,0.95)" />
+              </marker>
+            </defs>
+            {arrow && arrow.from !== arrow.to && (() => {
+              const from = squareCoord(arrow.from);
+              const to = squareCoord(arrow.to);
+              return (
+                <line
+                  x1={from.col + 0.5} y1={from.row + 0.5}
+                  x2={to.col + 0.5} y2={to.row + 0.5}
+                  stroke="rgba(96,165,250,0.95)" strokeWidth="0.14"
+                  strokeLinecap="round" markerEnd="url(#board-arrowhead)"
+                />
+              );
+            })()}
+          </svg>
         </div>
-        <div className="analysis-status">{thinking ? 'Engine thinking…' : statusLabel}</div>
-      </div>
 
-      <div className="board-wrap">
-        <div className="board-grid" ref={boardGridRef}>
-          {squares.map((square, i) => {
-            const piece = chessRef.current.get(square);
-            const fileIdx = FILES.indexOf(square[0]);
-            const isLight = (fileIdx + parseInt(square[1], 10)) % 2 === 0;
-            const isSelected = square === selectedSquare;
-            const isTarget = legalTargets.includes(square);
-            const isLastMove = lastMove && (square === lastMove.from || square === lastMove.to);
-            const isLeftCol = i % 8 === 0;
-            const isBottomRow = i >= 56;
-            const isDragSource = drag && drag.moved && drag.square === square;
-            return (
-              <div
-                key={square}
-                className={`board-square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${isLastMove ? 'last-move' : ''}`}
-                onClick={() => onSquareClick(square)}
-              >
-                {isLeftCol && <span className="coord coord-rank">{square[1]}</span>}
-                {isBottomRow && <span className="coord coord-file">{square[0]}</span>}
-                {piece && (
-                  <img
-                    className={`piece ${isDragSource ? 'dragging-source' : ''}`}
-                    src={pieceSrc(piece.color, piece.type)}
-                    alt={`${piece.color}${piece.type}`}
-                    draggable={false}
-                    onPointerDown={(e) => handlePieceDown(e, square, piece)}
-                    onPointerMove={handlePieceMove}
-                    onPointerUp={handlePieceUp}
-                  />
-                )}
-                {isTarget && <span className={`target-dot ${piece ? 'capture' : ''}`} />}
-              </div>
-            );
-          })}
+        <div className="rank-col">
+          {displayRanks.map((r) => <span key={r}>{r}</span>)}
         </div>
-        {drag && drag.moved && (
-          <img
-            className="piece dragging-ghost"
-            src={pieceSrc(drag.piece.color, drag.piece.type)}
-            alt=""
-            style={{
-              position: 'fixed',
-              left: drag.x - drag.squareSize / 2,
-              top: drag.y - drag.squareSize / 2,
-              width: drag.squareSize,
-              height: drag.squareSize,
-            }}
-          />
-        )}
-        <svg className="board-arrows" viewBox="0 0 8 8" preserveAspectRatio="none">
-          <defs>
-            <marker id="board-arrowhead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
-              <path d="M0,0 L4,2 L0,4 Z" fill="rgba(96,165,250,0.95)" />
-            </marker>
-          </defs>
-          {arrow && arrow.from !== arrow.to && (() => {
-            const from = squareCoord(arrow.from);
-            const to = squareCoord(arrow.to);
-            return (
-              <line
-                x1={from.col + 0.5} y1={from.row + 0.5}
-                x2={to.col + 0.5} y2={to.row + 0.5}
-                stroke="rgba(96,165,250,0.95)" strokeWidth="0.14"
-                strokeLinecap="round" markerEnd="url(#board-arrowhead)"
-              />
-            );
-          })()}
-        </svg>
+        <div className="file-row">
+          {displayFiles.map((f) => <span key={f}>{f}</span>)}
+        </div>
       </div>
 
       <div className="analysis-board-actions">
         <button onClick={handleUndo} disabled={thinking || chessRef.current.history().length === 0}>↶ Undo</button>
         <button onClick={handleReset} disabled={thinking}>⟲ Reset to game position</button>
       </div>
+
+      <div className="eval-bar-wrap">
+        <div className="eval-bar-fill" style={{ width: `${barPercent}%` }} />
+        <div className="eval-bar-label">{thinking && score === null ? '…' : formatScore(normalizedScore)}</div>
+      </div>
+      <div className="analysis-status">{thinking ? 'Engine thinking…' : statusLabel}</div>
 
       {!sfReady && <div className="warning-box">Engine not ready – moves won't be analyzed yet.</div>}
     </div>
